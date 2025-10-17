@@ -1,0 +1,93 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:14
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: job_engine
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  pulsar:
+    image: apachepulsar/pulsar:2.10.0
+    ports:
+      - "6650:6650"
+      - "8080:8080"
+    environment:
+      PULSAR_MEM: " -Xms512m -Xmx512m -XX:MaxDirectMemorySize=1g"
+    command: >
+      /bin/bash -c "bin/apply-config-from-env.py conf/standalone.conf && bin/pulsar standalone"
+
+  auth-service:
+    build:
+      context: ./backend/auth-service
+      dockerfile: Dockerfile
+    ports:
+      - "3001:3001"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/job_engine
+      JWT_SECRET: your_jwt_secret_key
+      PULSAR_URL: pulsar://pulsar:6650
+    depends_on:
+      - postgres
+      - pulsar
+
+  job-scheduler-service:
+    build:
+      context: ./backend/job-scheduler-service
+      dockerfile: Dockerfile
+    ports:
+      - "3002:3002"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/job_engine
+      PULSAR_URL: pulsar://pulsar:6650
+    depends_on:
+      - postgres
+      - pulsar
+
+  worker-service:
+    build:
+      context: ./backend/worker-service
+      dockerfile: Dockerfile
+    ports:
+      - "3003:3003"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/job_engine
+      PULSAR_URL: pulsar://pulsar:6650
+    depends_on:
+      - postgres
+      - pulsar
+
+  logger-service:
+    build:
+      context: ./backend/logger-service
+      dockerfile: Dockerfile
+    ports:
+      - "3004:3004"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/job_engine
+      PULSAR_URL: pulsar://pulsar:6650
+    depends_on:
+      - postgres
+      - pulsar
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:3001/graphql
+    depends_on:
+      - auth-service
+      - job-scheduler-service
+      - worker-service
+      - logger-service
+
+volumes:
+  postgres_data:
